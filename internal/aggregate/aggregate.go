@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/depfloy/depfloy-queue/internal/proto"
+	"github.com/depfloy/queue-manager/internal/proto"
 )
 
 // Event is one validated job event (section 2).

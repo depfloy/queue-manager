@@ -10,8 +10,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/depfloy/depfloy-queue/internal/aggregate"
-	"github.com/depfloy/depfloy-queue/internal/proto"
+	"github.com/depfloy/queue-manager/internal/aggregate"
+	"github.com/depfloy/queue-manager/internal/proto"
 )
 
 // gzipFrom: bodies at least this large are sent gzip-compressed.

@@ -9,9 +9,9 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/depfloy/depfloy-queue/internal/aggregate"
-	"github.com/depfloy/depfloy-queue/internal/proto"
-	"github.com/depfloy/depfloy-queue/internal/receiver"
+	"github.com/depfloy/queue-manager/internal/aggregate"
+	"github.com/depfloy/queue-manager/internal/proto"
+	"github.com/depfloy/queue-manager/internal/receiver"
 )
 
 // MaxLine is the longest stdout line considered; longer lines are skipped

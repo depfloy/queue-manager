@@ -16,13 +16,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/depfloy/depfloy-queue/internal/aggregate"
-	"github.com/depfloy/depfloy-queue/internal/config"
-	"github.com/depfloy/depfloy-queue/internal/proto"
-	"github.com/depfloy/depfloy-queue/internal/receiver"
-	"github.com/depfloy/depfloy-queue/internal/ship"
-	"github.com/depfloy/depfloy-queue/internal/stats"
-	"github.com/depfloy/depfloy-queue/internal/supervise"
+	"github.com/depfloy/queue-manager/internal/aggregate"
+	"github.com/depfloy/queue-manager/internal/config"
+	"github.com/depfloy/queue-manager/internal/proto"
+	"github.com/depfloy/queue-manager/internal/receiver"
+	"github.com/depfloy/queue-manager/internal/ship"
+	"github.com/depfloy/queue-manager/internal/stats"
+	"github.com/depfloy/queue-manager/internal/supervise"
 )
 
 const (

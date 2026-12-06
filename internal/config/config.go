@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/depfloy/depfloy-queue/internal/proto"
+	"github.com/depfloy/queue-manager/internal/proto"
 )
 
 // Config is the file described in section 4. Unknown fields are ignored.

@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/depfloy/depfloy-queue/internal/aggregate"
-	"github.com/depfloy/depfloy-queue/internal/proto"
+	"github.com/depfloy/queue-manager/internal/aggregate"
+	"github.com/depfloy/queue-manager/internal/proto"
 )
 
 const (

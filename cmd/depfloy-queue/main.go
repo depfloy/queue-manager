@@ -12,7 +12,7 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/depfloy/depfloy-queue/internal/proto"
+	"github.com/depfloy/queue-manager/internal/proto"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".

@@ -1,4 +1,4 @@
-module github.com/depfloy/depfloy-queue/test/e2e
+module github.com/depfloy/queue-manager/test/e2e
 
 go 1.26.0
 

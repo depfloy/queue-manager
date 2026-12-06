@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Vet and race-build
+        run: make test
+
+      # The manager on Linux, driven end to end against a fake platform.
+      - name: E2E (native)
+        run: make e2e-native
+
+      - name: Build binaries
+        run: make build VERSION=${GITHUB_REF_NAME#v}
+
+      - name: Generate checksums
+        run: cd dist && sha256sum depfloy-queue-linux-amd64 depfloy-queue-linux-arm64 > checksums.txt && cat checksums.txt
+
+      # get.depfloy.com/queue/v{version}/…; skipped until the repository has the R2 secrets.
+      - name: Upload to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        if: ${{ env.R2_ENDPOINT != '' }}
+        run: |
+          VERSION=${{ github.ref_name }}
+          for f in depfloy-queue-linux-amd64 depfloy-queue-linux-arm64 checksums.txt; do
+            aws s3 cp "dist/$f" "s3://depfloy/queue/${VERSION}/$f" --endpoint-url "$R2_ENDPOINT"
+          done
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/depfloy-queue-linux-amd64
+            dist/depfloy-queue-linux-arm64
+            dist/checksums.txt
+          generate_release_notes: true
