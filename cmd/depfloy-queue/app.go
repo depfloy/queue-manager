@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/depfloy/queue-manager/internal/aggregate"
 	"github.com/depfloy/queue-manager/internal/config"
+	"github.com/depfloy/queue-manager/internal/pool"
 	"github.com/depfloy/queue-manager/internal/proto"
 	"github.com/depfloy/queue-manager/internal/receiver"
 	"github.com/depfloy/queue-manager/internal/ship"
@@ -33,6 +35,7 @@ const (
 	summaryEvery      = time.Minute
 	stderrLineMax     = 512
 	stderrLinesPerMin = 60
+	freezeFile        = "depfloy-queue.freeze" // next to the socket, written by a deploy
 )
 
 type app struct {
@@ -42,6 +45,7 @@ type app struct {
 	agg     *aggregate.Aggregator
 	shipper *ship.Shipper
 	sup     *supervise.Supervisor
+	pools   *pool.Runner
 
 	lastLine atomic.Int64 // unix nanos of the last stdout line or child start
 
@@ -85,6 +89,9 @@ func newApp(cfgPath string, t tuning, log *slog.Logger) (*app, error) {
 			a.agg.AddRejected(rejected)
 		},
 	})
+	po := t.pool
+	po.BackoffMin, po.BackoffMax, po.FailAfter, po.Log = t.restartMin, t.restartMax, t.failAfter, log
+	a.pools = pool.New(a.poolTarget(cfg), po)
 	a.sup = supervise.New(a.childSpec(cfg), supervise.Options{
 		StopTimeout: t.stopTimeout, BackoffMin: t.restartMin, BackoffMax: t.restartMax,
 		HealthyAfter: t.healthyAfter, FailAfter: t.failAfter, Name: "stats", Log: log,
@@ -104,6 +111,7 @@ func (a *app) run() int {
 	signal.Notify(sigs, syscall.SIGHUP, syscall.SIGTERM, syscall.SIGINT)
 
 	go recv.Run(a.handleEvent)
+	go a.pools.Run()
 
 	supCtx, stopSup := context.WithCancel(context.Background())
 	supDone := make(chan struct{})
@@ -125,6 +133,20 @@ func (a *app) run() int {
 		a.log.Info("shutting down", "signal", sig.String())
 		break
 	}
+	// 0. Let the workers finish their jobs. Events, sizes and batches go on
+	// meanwhile; a second signal stops waiting.
+	idle := a.pools.Shutdown()
+	for waiting := true; waiting; {
+		select {
+		case <-idle:
+			waiting = false
+		case sig := <-sigs:
+			if sig != syscall.SIGHUP {
+				a.log.Warn("second signal; killing the remaining workers", "signal", sig.String())
+				a.pools.Kill()
+			}
+		}
+	}
 	deadline := time.Now().Add(shutdownBudget - shutdownMargin)
 
 	// 1. Stop the stats child (SIGTERM, grace, SIGKILL). Events keep arriving meanwhile.
@@ -142,6 +164,7 @@ func (a *app) run() int {
 	stopShip()
 	<-shipDone
 	a.flush(true)
+	a.pools.Close()
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	a.shipper.Drain(ctx)
 	cancel()
@@ -213,7 +236,8 @@ func (a *app) flush(force bool) {
 	// A window holding only dropped_events does not get a batch of its own,
 	// and no heartbeat is queued behind undelivered batches: either would
 	// evict an older batch with real data while the platform is unreachable.
-	hasData := len(w.Jobs) > 0 || len(w.Snapshots) > 0 || state != a.lastState
+	pools := a.pools.Report()
+	hasData := len(pools.Pools) > 0 || len(pools.Scaling) > 0 || len(w.Jobs) > 0 || len(w.Snapshots) > 0 || state != a.lastState
 	// Half a tick of slack: without it, ticker jitter can push the heartbeat
 	// to the next tick (75 s instead of 60 s in production).
 	heartbeatDue := now.Sub(a.lastBatch) >= a.t.heartbeatInterval-a.t.flushInterval/2 && a.shipper.Pending() == 0
@@ -228,7 +252,7 @@ func (a *app) flush(force bool) {
 	a.mu.Unlock()
 	items := ship.Build(w, ship.Meta{
 		ManagerVersion: version, Runtime: runtime, StatsChild: state,
-		LastError: a.shipper.LastError(), From: a.windowFrom, To: now,
+		LastError: a.shipper.LastError(), From: a.windowFrom, To: now, Pools: pools,
 	})
 	a.windowFrom, a.lastBatch, a.lastState = now, now, state
 	a.shipper.Enqueue(items...)
@@ -269,22 +293,56 @@ func countAttrs(m map[string]int64) []any {
 	return out
 }
 
-func (a *app) handleEvent(ev aggregate.Event) { a.agg.AddJob(ev) }
+func (a *app) handleEvent(ev aggregate.Event) {
+	a.agg.AddJob(ev)
+	a.pools.Finished(ev.Connection, ev.Queue, time.Duration(ev.DurationMs)*time.Millisecond)
+}
+
+// appEnv is the manager's environment plus the socket the app reports to.
+func appEnv(cfg *config.Config) []string {
+	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, proto.SocketEnv+"=") })
+	return append(env, proto.SocketEnv+"="+cfg.Socket)
+}
+
+func (a *app) poolTarget(cfg *config.Config) pool.Target {
+	valid, invalid := pool.Parse(cfg.Pools, cfg.Runtime)
+	return pool.Target{
+		Runtime: cfg.Runtime, Console: cfg.Console, Dir: cfg.ProjectDir, Env: appEnv(cfg),
+		Freeze:    filepath.Join(filepath.Dir(cfg.Socket), freezeFile),
+		ReserveMB: cfg.MemoryReserveMB, Pools: valid, Invalid: invalid,
+	}
+}
+
+func (a *app) observe(rows []aggregate.SnapshotRow) {
+	var out []pool.Sample
+	for _, r := range rows {
+		if !r.Unsupported {
+			out = append(out, pool.Sample{Connection: r.Connection, Queue: r.Queue, Pending: r.Pending, Reserved: r.Reserved, OldestAgeMs: r.OldestPendingAgeMs})
+		}
+	}
+	a.pools.Observe(out)
+}
 
 func (a *app) childSpec(cfg *config.Config) supervise.Spec {
 	args := slices.Concat(cfg.Console[1:], []string{proto.StatsCommand, proto.IntervalFlag + strconv.Itoa(cfg.StatsInterval)})
-	if len(cfg.Watch) > 0 {
-		args = append(args, proto.QueuesFlag+strings.Join(cfg.Watch, ","))
+	watch := slices.Clone(cfg.Watch)
+	valid, _ := pool.Parse(cfg.Pools, cfg.Runtime)
+	for _, w := range pool.Watch(valid) {
+		if !slices.Contains(watch, w) {
+			watch = append(watch, w)
+		}
 	}
-	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, proto.SocketEnv+"=") })
-	env = append(env, proto.SocketEnv+"="+cfg.Socket)
+	if len(watch) > 0 {
+		args = append(args, proto.QueuesFlag+strings.Join(watch, ","))
+	}
 	return supervise.Spec{
-		Path: cfg.Console[0], Args: args, Dir: cfg.ProjectDir, Env: env,
+		Path: cfg.Console[0], Args: args, Dir: cfg.ProjectDir, Env: appEnv(cfg),
 		Stdout: func(r io.Reader) {
 			stats.Read(r, stats.Handler{
 				Line: func() { a.lastLine.Store(time.Now().UnixNano()) },
 				Snapshot: func(s stats.Snapshot) {
 					a.agg.AddSnapshot(s.LayerVersion, s.FrameworkVersion, s.Rows)
+					a.observe(s.Rows)
 				},
 				Skip: func(reason string) {
 					a.skipMu.Lock()
@@ -365,6 +423,7 @@ func (a *app) reload() {
 	a.cfg = next
 	a.mu.Unlock()
 	a.shipper.SetTarget(next.Endpoint, next.Token)
+	a.pools.Reload(a.poolTarget(next))
 	a.sup.Restart(a.childSpec(next))
 	a.log.Info("config reloaded; restarting stats child")
 }

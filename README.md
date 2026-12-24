@@ -214,3 +214,32 @@ check) and exits non-zero on any failure. It needs Go 1.26 and Docker with the
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Worker pools
+
+With `pools` in the config the manager also runs the project's queue workers. Each entry is one pool:
+
+```json
+{"id": "17", "name": "emails", "connection": "redis", "queues": ["high", "emails"],
+ "mode": "auto", "min": 2, "max": 10, "target_wait_seconds": 30, "priority": 0, "paused": false,
+ "sleep": 3, "max_jobs": 0, "max_time": 3600, "stop_wait_seconds": 90,
+ "tries": 1, "timeout": 60, "memory": 128}
+```
+
+- `mode: "manual"` keeps `processes` workers; `"auto"` keeps between `min` and `max`.
+- `tries`, `timeout` and `memory` apply to PHP, `concurrency` to Rust and Go.
+- SIGHUP applies a changed config. Running workers are kept unless their command changed or `project_dir`
+  now resolves to another release; those get SIGTERM, finish their job and are replaced.
+- A worker that ignores SIGTERM for `stop_wait_seconds` is killed. On SIGTERM the manager waits for its
+  workers the same way, so give its supervisor a stop timeout above the longest `stop_wait_seconds`.
+- A pool the manager cannot use is reported as `invalid`; the other pools and its previous definition keep running.
+
+An automatic pool is sized every 5 seconds from the work it does (jobs running at once, over the last
+minute) and the backlog: enough workers to clear what is pending within `target_wait_seconds`. It grows by at
+most doubling every 10 seconds and shrinks by one worker every 30 seconds, after two minutes of lower demand.
+Workers above `min` start only while the server has memory left for them: `memory_reserve_mb` (default: the
+larger of 256 MB and 10% of RAM) is never used. Sizing pauses while `depfloy-queue.freeze` next to the socket
+is younger than 30 minutes, and while queue sizes are older than a minute. It does not need the platform.
+
+Worker output stays in the manager's log on the server (the last lines, when a worker crashes). Batches carry
+counts, process ids, memory and the exit code.

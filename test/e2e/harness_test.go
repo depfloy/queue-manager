@@ -181,7 +181,7 @@ type batch struct {
 		Concurrency int `json:"concurrency"`
 	} `json:"workers"`
 	Status struct {
-		StatsChild    string  `json:"stats_child"`
+		StatsChild     string  `json:"stats_child"`
 		DroppedEvents  int64   `json:"dropped_events"`
 		RejectedEvents int64   `json:"rejected_events"`
 		LastError      *string `json:"last_error"`
@@ -423,6 +423,7 @@ type mgrOpts struct {
 	consoleRel  bool   // console = ["./bin/app"] inside project_dir
 	socket      string // override socket path
 	skipStart   bool
+	env         []string // extra environment of the manager and its children
 }
 
 type manager struct {
@@ -437,6 +438,7 @@ type manager struct {
 	token    string
 	cfg      map[string]any
 	flags    []string
+	env      []string
 	cmd      *exec.Cmd
 	stderr   *lockedBuffer
 	done     chan struct{}
@@ -504,6 +506,7 @@ func newManager(t *testing.T, scenario string, o mgrOpts) *manager {
 	}
 	m.writeConfig(m.cfg)
 	m.setMode(o.mode)
+	m.env = o.env
 	m.flags = append(append([]string{}, fastFlags...), o.flags...)
 	if !o.skipStart {
 		m.start()
@@ -527,6 +530,7 @@ func (m *manager) start() {
 	args := append([]string{"--config", m.cfgPath}, m.flags...)
 	cmd := exec.Command(binManager, args...)
 	cmd.Env = append(os.Environ(), "FAKE_CONTROL="+m.control, "FAKE_LOG="+m.fakeLog)
+	cmd.Env = append(cmd.Env, m.env...)
 	cmd.Stderr = m.stderr
 	cmd.Stdout = m.stderr
 	if err := cmd.Start(); err != nil {

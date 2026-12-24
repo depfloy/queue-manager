@@ -66,6 +66,9 @@ func interval() time.Duration {
 }
 
 func snapshot(tick int) []byte {
+	if os.Getenv("FAKE_QDIR") != "" {
+		return diskSnapshot()
+	}
 	line, _ := json.Marshal(map[string]any{
 		"v": 1, "type": "snapshot", "ts": time.Now().Unix(), "runtime": "php",
 		"layer_version": "0.1.0", "framework_version": "12.64.0",
@@ -89,6 +92,10 @@ func main() {
 		for {
 			time.Sleep(time.Hour)
 		}
+	}
+	if len(os.Args) > 2 && os.Args[1] == "queue:work" {
+		work()
+		return
 	}
 	start := mode()
 	if start == "spawn" {

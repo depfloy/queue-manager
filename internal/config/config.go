@@ -26,6 +26,10 @@ type Config struct {
 	Token         string   `json:"token"`
 	StatsInterval int      `json:"-"`
 	Watch         []string `json:"watch"`
+	// Pools are validated one by one (pool.Parse), not here: a bad pool must
+	// not keep the manager from starting.
+	Pools           []json.RawMessage `json:"pools"`
+	MemoryReserveMB int               `json:"memory_reserve_mb"`
 }
 
 const (
@@ -85,6 +89,9 @@ func (c *Config) validate() error {
 	}
 	if c.StatsInterval < 1 || c.StatsInterval > maxStatsInterval {
 		return fmt.Errorf("stats_interval must be 1..%d seconds", maxStatsInterval)
+	}
+	if c.MemoryReserveMB < 0 {
+		return errors.New("memory_reserve_mb must not be negative")
 	}
 	for _, w := range c.Watch {
 		if !watchPattern.MatchString(w) {
