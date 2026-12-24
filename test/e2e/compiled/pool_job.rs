@@ -12,7 +12,7 @@ fn note(line: String) {
     }
 }
 
-/// Notes its start, works `ms` and notes its end.
+/// Notes its start, works `ms` and notes its end. One of 1 ms fails until shared/fixed exists.
 #[derive(Queueable)]
 pub struct PoolJob {
     pub n: u32,
@@ -23,6 +23,9 @@ pub struct PoolJob {
 impl PoolJob {
     async fn handle(self) -> laravel::Result<()> {
         note(format!("start {}", self.n));
+        if self.ms == 1 && !std::path::Path::new("/srv/app/shared/fixed").exists() {
+            return Err(std::io::Error::other("MESSAGE-SENTINEL").into());
+        }
         tokio::time::sleep(std::time::Duration::from_millis(self.ms)).await;
         note(format!("done {}", self.n));
         Ok(())

@@ -175,6 +175,33 @@ pools.pop()
 
 apply(mode="manual", processes=2)
 wait(15, lambda: len(workers()) == 2)
+
+
+def failed(name, *args):
+    """depfloy:queue-failed exactly as the platform runs it; run.sh reads the raw output with the platform's parser."""
+    words = " ".join(f"'{a}'" for a in ("./bin/app", *args))
+    out = subprocess.run(["sh", "-c", f"cd '{BASE}/current' && {words} </dev/null 2>&1"], capture_output=True, text=True).stdout
+    open(f"/out/{RT}-{name}.txt", "w").write(out)
+    for line in reversed(out.splitlines()):
+        if line.strip().startswith("{"):
+            return json.loads(line)
+    return {}
+
+
+dispatch(2, 1)
+wait(15, lambda: len(jobs("start")) == 2)
+time.sleep(2)
+rows = failed("list", "depfloy:queue-failed", "list", "--limit=50").get("jobs") or []
+check("C12", "both failed jobs are listed", len(rows) == 2, json.dumps(rows[:1]))
+ids = [str(r["id"]) for r in rows] + ["none", "none"]
+failed("show", "depfloy:queue-failed", "show", ids[0])
+open(f"{BASE}/shared/fixed", "w").close()
+retry = failed("retry", "depfloy:queue-failed", "retry", ids[0])
+check("C12", "a retried job runs", retry.get("done") == 1 and wait(15, lambda: len(jobs("done")) == 1), json.dumps(retry))
+failed("forget", "depfloy:queue-failed", "forget", ids[1])
+failed("missing", "depfloy:queue-failed", "show", ids[1])
+failed("unknown", "depfloy:queue-nope", "list")
+
 dispatch(2, 6000)
 wait(10, lambda: len(jobs("start")) == 2)
 manager.send_signal(signal.SIGTERM)
@@ -182,7 +209,7 @@ code = manager.wait(60)
 check("C10", "the manager waits for the jobs and exits 0", code == 0 and len(jobs("done")) == 2, f"exit {code}, {len(jobs('done'))} done")
 check("C10", "no worker left", not workers())
 total = sum(j.get("succeeded", 0) for b in batches for j in b.get("jobs") or [])
-check("C10", "every finished job was reported", total == 4 + 8 + 3 + 2 + 2 + 12 + 120 + 2, f"{total} of 153")
+check("C10", "every finished job was reported", total == 4 + 8 + 3 + 2 + 2 + 12 + 120 + 2 + 1, f"{total} of 154")
 
 manager = subprocess.Popen(["/in/depfloy-queue", "--config", CONFIG], stdout=log, stderr=log)
 up = wait(20, lambda: len(workers()) == 2)

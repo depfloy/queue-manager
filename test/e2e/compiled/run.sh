@@ -17,6 +17,8 @@
 #   auto       no growth under load, no way back, more workers than the maximum [C8]
 #   crash      a connection the app does not have looks healthy [C9]
 #   stop       the manager's own exit loses a running job or leaves workers behind [C10]
+#   failed     the platform cannot read the failed jobs a compiled app prints, or cannot tell
+#              an app without the command [C12, parser]
 #   orphans    workers outlive a manager killed with kill -9 [C11]
 #
 # Usage: test/e2e/compiled/run.sh [go] [rust]       (both by default; ~10 min each, cold)
@@ -41,7 +43,7 @@ cleanup() {
 trap cleanup EXIT
 
 case "$(docker run --rm alpine:3 uname -m)" in x86_64) ARCH=amd64 ;; aarch64) ARCH=arm64 ;; *) echo "unknown docker architecture" >&2; exit 2 ;; esac
-mkdir -p "$WORK/in" "$HERE/results"
+mkdir -p "$WORK/in" "$WORK/out" "$HERE/results"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -ldflags '-X main.version=0.2.0-e2e' -o "$WORK/in/depfloy-queue" ./cmd/depfloy-queue) || exit 2
 cp "$HERE"/{inside.sh,check.py,pool_job.go,pool_dispatch.go,pool_job.rs} "$WORK/in/"
 # Committed state of the layers: another session may be working in their checkouts.
@@ -71,7 +73,11 @@ for r in "${RUNTIMES[@]}"; do
   log="$HERE/results/$r-$STAMP.log"
   docker exec "$TAG-redis" redis-cli flushall >/dev/null
   # --init: orphans of a killed manager are reaped, as systemd does on a server.
-  docker run --init --name "$TAG-$r" --network "$TAG" -v "$WORK/in:/in:ro" "$image" bash /in/inside.sh "$r" 2>&1 | tee "$log"
+  docker run --init --name "$TAG-$r" --network "$TAG" -v "$WORK/in:/in:ro" -v "$WORK/out:/out" "$image" bash /in/inside.sh "$r" 2>&1 | tee "$log"
   [ "${PIPESTATUS[0]}" -eq 0 ] || STATUS=1
+  if [ -n "${PLATFORM:-}" ]; then
+    php "$HERE/parser.php" "$PLATFORM" "$WORK/out" "$r" 2>&1 | tee -a "$log"
+    [ "${PIPESTATUS[0]}" -eq 0 ] || STATUS=1
+  fi
 done
 exit $STATUS
