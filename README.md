@@ -10,9 +10,8 @@ Laravel PHP, Laravel Rust and Laravel Go apps and does not read the queue itself
   finished job attempt.
 - It adds both up per window and POSTs one batch to the Depfloy platform every 15 s when
   there is something to report, and at least every 60 s as a heartbeat.
-
-It does not start or scale `queue:work` processes yet. The process supervision code
-(`internal/supervise`) is kept separate so that work can reuse it.
+- With worker pools in its config it runs the app's `queue:work` processes and scales them
+  (see "Worker pools").
 
 The protocol is "Depfloy Queues wire protocol v1", revision 3. The batch format is checked against
 [`protocol/v1-batch.schema.json`](protocol/v1-batch.schema.json).
@@ -85,12 +84,41 @@ one server without a new build.
 | `--max-keys` | 1000 | distinct `(connection, queue, job)` per window |
 | `--max-batch-age` | 24h | a buffered batch older than this is dropped, never sent (the platform recognises a repeated `batch_id` for 24 h only) |
 
+## Worker pools
+
+With `pools` in the config the manager also runs the project's queue workers. Each entry is one pool:
+
+```json
+{"id": "17", "name": "emails", "connection": "redis", "queues": ["high", "emails"],
+ "mode": "auto", "min": 2, "max": 10, "target_wait_seconds": 30, "priority": 0, "paused": false,
+ "sleep": 3, "max_jobs": 0, "max_time": 3600, "stop_wait_seconds": 90,
+ "tries": 1, "timeout": 60, "memory": 128}
+```
+
+- `mode: "manual"` keeps `processes` workers; `"auto"` keeps between `min` and `max`.
+- `tries`, `timeout` and `memory` apply to PHP, `concurrency` to Rust and Go.
+- SIGHUP applies a changed config. Running workers are kept unless their command changed or `project_dir`
+  now resolves to another release; those get SIGTERM, finish their job and are replaced.
+- A worker that ignores SIGTERM for `stop_wait_seconds` is killed. On SIGTERM the manager waits for its
+  workers the same way, so give its supervisor a stop timeout above the longest `stop_wait_seconds`.
+- A pool the manager cannot use is reported as `invalid`; the other pools and its previous definition keep running.
+
+An automatic pool is sized every 5 seconds from the work it does (jobs running at once, over the last
+minute) and the backlog: enough workers to clear what is pending within `target_wait_seconds`. It grows by at
+most doubling every 10 seconds and shrinks by one worker every 30 seconds, after two minutes of lower demand.
+Workers above `min` start only while the server has memory left for them: `memory_reserve_mb` (default: the
+larger of 256 MB and 10% of RAM) is never used. Sizing pauses while `depfloy-queue.freeze` next to the socket
+is younger than 30 minutes, and while queue sizes are older than a minute. It does not need the platform.
+
+Worker output stays in the manager's log on the server (the last lines, when a worker crashes). Batches carry
+counts, process ids, memory and the exit code.
+
 ## Signals
 
 | Signal | Effect |
 | -- | -- |
-| `SIGHUP` | Re-read the config and restart the stats child (send it after a deploy so the child runs the new release). If the new file is invalid, the old config is kept, the error is logged, and the child is still restarted. |
-| `SIGTERM`, `SIGINT` | Stop the child (SIGTERM to its process group, SIGKILL after `--stop-timeout`), read what is still queued on the socket, remove the socket, send one last batch, exit 0. Finishes within 5 s even if the platform hangs. |
+| `SIGHUP` | Re-read the config, restart the stats child and move worker pools to the live release (send it after a deploy). If the new file is invalid, the old config is kept, the error is logged, and the child is still restarted. |
+| `SIGTERM`, `SIGINT` | Stop the child (SIGTERM to its process group, SIGKILL after `--stop-timeout`), read what is still queued on the socket, remove the socket, send one last batch, exit 0. Finishes within 5 s even if the platform hangs. With worker pools it first waits for the jobs they are on, up to the longest `stop_wait_seconds`. |
 
 The child runs in its own process group. On Linux it also gets `SIGKILL` if the manager dies
 for any reason, `kill -9` included (`PR_SET_PDEATHSIG`).
@@ -115,7 +143,8 @@ stdout_logfile_backups=2
 ```
 
 The paths are placeholders; use wherever the binary and the project actually live.
-`stopwaitsecs` is above the 5 s shutdown budget. A `console[0]` without a slash (`php`) is
+`stopwaitsecs` is above the 5 s shutdown budget; with worker pools set it above their longest
+`stop_wait_seconds`. A `console[0]` without a slash (`php`) is
 looked up in the manager's `PATH`, which is supervisord's environment unless the program block
 sets `environment=PATH=...`. After a deploy:
 `supervisorctl signal HUP depfloy-queue-42`.
@@ -136,7 +165,8 @@ One JSON body per POST to `endpoint`, gzip-compressed above 1 KB
   `released`, `discarded`; duration sum, max and 8 buckets
   (`<10, <50, <250, <1000, <5000, <30000, <300000, >=300000` ms); `wait_ms_sum/count/max` and
   `memory_peak_bytes_max` only when the events carried them. Counts are for this window only.
-- `workers`: `0/0` (this version runs no workers).
+- `workers`: worker processes and their concurrency, summed over the pools (`0/0` without pools).
+- `pools[]` and `scaling[]` when the config has pools: see "Worker pools".
 - `status`: `stats_child` (`running` / `restarting` / `failed`), `dropped_events`,
   `rejected_events` (datagrams rejected as malformed, oversized or of an unknown `v`), and
   `last_error` (a fixed short text such as `platform answered 503`; after a 422 the platform's
@@ -207,6 +237,9 @@ worker and a fake platform:
    check. RSS and CPU bounds are asserted here.
 4. Both linux binaries are checked to be static ELF files.
 
+`test/e2e/compiled/run.sh` runs the pools with the real `queue:work` of a Laravel Go and a Laravel
+Rust app (needs the layer repositories next to this one, and pulls images).
+
 Each run writes `test/e2e/results/<UTC time>.log` (one `PASS`/`FAIL`/`SKIP`/`METRIC` line per
 check) and exits non-zero on any failure. It needs Go 1.26 and Docker with the
 `ubuntu:24.04` image present locally; it does not pull images.
@@ -214,32 +247,3 @@ check) and exits non-zero on any failure. It needs Go 1.26 and Docker with the
 ## License
 
 MIT, see [LICENSE](LICENSE).
-
-## Worker pools
-
-With `pools` in the config the manager also runs the project's queue workers. Each entry is one pool:
-
-```json
-{"id": "17", "name": "emails", "connection": "redis", "queues": ["high", "emails"],
- "mode": "auto", "min": 2, "max": 10, "target_wait_seconds": 30, "priority": 0, "paused": false,
- "sleep": 3, "max_jobs": 0, "max_time": 3600, "stop_wait_seconds": 90,
- "tries": 1, "timeout": 60, "memory": 128}
-```
-
-- `mode: "manual"` keeps `processes` workers; `"auto"` keeps between `min` and `max`.
-- `tries`, `timeout` and `memory` apply to PHP, `concurrency` to Rust and Go.
-- SIGHUP applies a changed config. Running workers are kept unless their command changed or `project_dir`
-  now resolves to another release; those get SIGTERM, finish their job and are replaced.
-- A worker that ignores SIGTERM for `stop_wait_seconds` is killed. On SIGTERM the manager waits for its
-  workers the same way, so give its supervisor a stop timeout above the longest `stop_wait_seconds`.
-- A pool the manager cannot use is reported as `invalid`; the other pools and its previous definition keep running.
-
-An automatic pool is sized every 5 seconds from the work it does (jobs running at once, over the last
-minute) and the backlog: enough workers to clear what is pending within `target_wait_seconds`. It grows by at
-most doubling every 10 seconds and shrinks by one worker every 30 seconds, after two minutes of lower demand.
-Workers above `min` start only while the server has memory left for them: `memory_reserve_mb` (default: the
-larger of 256 MB and 10% of RAM) is never used. Sizing pauses while `depfloy-queue.freeze` next to the socket
-is younger than 30 minutes, and while queue sizes are older than a minute. It does not need the platform.
-
-Worker output stays in the manager's log on the server (the last lines, when a worker crashes). Batches carry
-counts, process ids, memory and the exit code.
