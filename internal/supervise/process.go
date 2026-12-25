@@ -149,6 +149,45 @@ func (p *Process) ExitDescription() string {
 	return p.state.String()
 }
 
+// ExitCode is the child's exit code, -1 when a signal ended it; valid after Done.
+func (p *Process) ExitCode() int {
+	if p.state == nil {
+		return -1
+	}
+	return p.state.ExitCode()
+}
+
+// Kill sends SIGKILL to the group.
+func (p *Process) Kill() { signalGroup(p.pid, syscall.SIGKILL) }
+
+// StopLeader is Stop for a queue worker: SIGTERM goes to the worker alone, so
+// a program its current job runs is left to finish with the job. It reports
+// whether the worker outlived grace and its group was killed. Call Release
+// afterwards.
+func (p *Process) StopLeader(grace time.Duration) (killed bool) {
+	select {
+	case <-p.done:
+		return false
+	default:
+	}
+	syscall.Kill(p.pid, syscall.SIGTERM)
+	select {
+	case <-p.done:
+		return false
+	case <-time.After(grace):
+	}
+	p.Kill()
+	<-p.done
+	return true
+}
+
+// Release frees the pipes of an exited child without touching what is left in
+// its group: a job may have started something meant to outlive the worker.
+func (p *Process) Release() {
+	<-p.done
+	p.cleanup.Do(p.closeReaders)
+}
+
 // Stop sends SIGTERM to the group, waits up to grace, then SIGKILLs the
 // group and verifies it is gone. Safe to call after the child already exited.
 func (p *Process) Stop(grace time.Duration) error {
@@ -187,23 +226,27 @@ func (p *Process) finish() error {
 		if groupAlive(p.pid) {
 			err = errSurvived
 		}
-		// Readers normally see EOF now. A process outside the group could
-		// still hold the pipe, so close our ends after a short grace.
-		finished := make(chan struct{})
-		go func() { p.readers.Wait(); close(finished) }()
-		select {
-		case <-finished:
-		case <-time.After(readerGrace):
-			for _, f := range p.readEnd {
-				f.Close()
-			}
-			<-finished
-		}
+		p.closeReaders()
+	})
+	return err
+}
+
+func (p *Process) closeReaders() {
+	// Readers normally see EOF now. A process outside the group could
+	// still hold the pipe, so close our ends after a short grace.
+	finished := make(chan struct{})
+	go func() { p.readers.Wait(); close(finished) }()
+	select {
+	case <-finished:
+	case <-time.After(readerGrace):
 		for _, f := range p.readEnd {
 			f.Close()
 		}
-	})
-	return err
+		<-finished
+	}
+	for _, f := range p.readEnd {
+		f.Close()
+	}
 }
 
 func signalGroup(pgid int, sig syscall.Signal) {

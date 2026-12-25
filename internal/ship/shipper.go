@@ -23,7 +23,7 @@ type Options struct {
 	RetryMax    time.Duration
 	AuthRetry   time.Duration // pause after a 401
 	HTTPTimeout time.Duration
-	MaxBatches  int // buffered batches (oldest evicted beyond this)
+	MaxBatches  int           // buffered batches (oldest evicted beyond this)
 	MaxBytes    int           // buffered body bytes (oldest evicted beyond this)
 	MaxAge      time.Duration // a batch older than this is dropped, never sent
 	UserAgent   string

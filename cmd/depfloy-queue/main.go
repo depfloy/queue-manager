@@ -12,6 +12,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/depfloy/queue-manager/internal/pool"
 	"github.com/depfloy/queue-manager/internal/proto"
 )
 
@@ -38,6 +39,7 @@ type tuning struct {
 	maxBufferBytes    int
 	maxKeys           int
 	maxBatchAge       time.Duration
+	pool              pool.Options
 }
 
 func main() {
@@ -66,6 +68,18 @@ func run(args []string, stderr io.Writer) int {
 	fs.IntVar(&t.maxBufferBytes, "max-buffer-bytes", 8<<20, "bytes of batches kept while the platform is unreachable")
 	fs.IntVar(&t.maxKeys, "max-keys", 1000, "distinct (connection, queue, job) per window")
 	fs.DurationVar(&t.maxBatchAge, "max-batch-age", proto.MaxBatchAge*time.Second, "never send a batch older than this; drop it and count its events")
+	fs.DurationVar(&t.pool.Tick, "pool-tick", time.Second, "check this often that every pool has its workers")
+	fs.DurationVar(&t.pool.ScaleInterval, "scale-interval", 5*time.Second, "decide the size of automatic pools this often")
+	fs.DurationVar(&t.pool.Window, "scale-window", time.Minute, "average busy workers over this long")
+	fs.DurationVar(&t.pool.UpCooldown, "scale-up-cooldown", 10*time.Second, "shortest time between two increases of a pool")
+	fs.DurationVar(&t.pool.DownCooldown, "scale-down-cooldown", 30*time.Second, "shortest time between two decreases of a pool")
+	fs.DurationVar(&t.pool.DownAfter, "scale-down-after", 2*time.Minute, "demand must stay lower this long before a worker is stopped")
+	fs.DurationVar(&t.pool.SampleMaxAge, "scale-sample-max-age", time.Minute, "do not scale on queue sizes older than this")
+	fs.DurationVar(&t.pool.HealthyAfter, "worker-healthy-after", 10*time.Second, "a worker that ends sooner with an error crashed")
+	fs.DurationVar(&t.pool.FreezeMaxAge, "freeze-max-age", 30*time.Minute, "ignore a deploy's freeze file older than this")
+	fs.DurationVar(&t.pool.Warmup, "worker-warmup", 30*time.Second, "measure a worker's memory only after this long")
+	fs.Int64Var(&t.pool.WorkerMemory, "worker-memory", 0, "assume this many bytes per worker (0 = measure)")
+	fs.StringVar(&t.pool.Meminfo, "meminfo", "/proc/meminfo", "where free memory is read")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -99,6 +113,11 @@ func (t tuning) validate() error {
 		"retry-min": t.retryMin, "retry-max": t.retryMax, "auth-retry": t.authRetry,
 		"restart-min": t.restartMin, "restart-max": t.restartMax, "healthy-after": t.healthyAfter,
 		"stop-timeout": t.stopTimeout, "http-timeout": t.httpTimeout, "max-batch-age": t.maxBatchAge,
+		"pool-tick": t.pool.Tick, "scale-interval": t.pool.ScaleInterval, "scale-window": t.pool.Window,
+		"scale-up-cooldown": t.pool.UpCooldown, "scale-down-cooldown": t.pool.DownCooldown,
+		"scale-down-after": t.pool.DownAfter, "scale-sample-max-age": t.pool.SampleMaxAge,
+		"worker-healthy-after": t.pool.HealthyAfter, "freeze-max-age": t.pool.FreezeMaxAge,
+		"worker-warmup": t.pool.Warmup,
 	} {
 		if d <= 0 {
 			return fmt.Errorf("--%s must be positive", name)

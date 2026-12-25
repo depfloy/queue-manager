@@ -100,3 +100,25 @@ Revision 3 changed C7, B7, D4 and D6d below and added B6b, D4b, D12.
 | E5 | Idle cost | CPU and RSS measured and logged | `idle.cpu`, `idle.rss` |
 | E6 | Mutex held across I/O | Code rule: lock, change state, unlock, then I/O. Not directly testable; SIGTERM-under-hung-platform and flood checks would deadlock if violated | `sigterm.platform_hung_within_5s`, `flood.accounting` |
 | E7 | Data race | `go test -race` on the E2E driver; the manager binary is also built with `-race` for the native run | run.sh step `race` |
+
+## Worker pools (0.2.0)
+
+Listed before the code; the contract is `docs/queues-pools.md` in the platform repository.
+
+| # | Failure | Check |
+|---|---|---|
+| P1 | Growing restarts workers that were running | `pool.grow_keeps_pids` |
+| P2 | Shrinking cuts a job short, or a stuck worker stays forever | `pool.shrink_waits`, `pool.shrink_no_loss`, `pool.deaf_killed` |
+| P3 | A deploy leaves no capacity, or keeps a worker of the old release | `pool.deploy_capacity`, `pool.deploy_rolled`, `pool.deploy_release` |
+| P4 | `kill -9` of the manager orphans workers | `pool.kill9_no_orphans` (Linux) |
+| P5 | A command that dies at once is restarted in a tight loop; a normal exit counts as a crash | `pool.crash_backoff`, `pool.exit0_replaced`, `pool.exit12_not_crash` |
+| P6 | A bad pool stops the manager or other pools | `pool.invalid_*`, `pool.crash_isolated`, `pool.broken_file_keeps_previous` |
+| P7 | Scaling oscillates on a steady load, or shrinks in a short gap | `scale.steady`, `scale.*.tsv` |
+| P8 | Workers are started without memory for them | `memory.blocks`, `memory.priority`, `memory.min_always_runs` |
+| P9 | Scaling during a deploy; a forgotten freeze file stops it for good | `freeze.holds`, `freeze.expires` |
+| P10 | Scaling stops with the platform | `scale.platform_down` |
+| P11 | Decisions on old queue sizes | `stale.holds` |
+| P12 | Shutdown loses the last job events or never ends | `pool.shutdown_waits`, `pool.shutdown_events`, `pool.second_signal` |
+| P13 | A chatty worker blocks on its output pipe | `pool.output_drained` |
+| P14 | Workers of a deleted pool stay | `pool.delete` |
+| P15 | Worker output leaves the server | `pool.crash_output_local` |

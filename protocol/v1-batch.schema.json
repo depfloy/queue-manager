@@ -3,21 +3,67 @@
   "$id": "https://depfloy.com/schemas/queues/v1-batch.schema.json",
   "title": "Depfloy Queues manager to platform batch, protocol v1 (revision 3)",
   "type": "object",
-  "required": ["v", "batch_id", "sent_at", "manager_version", "runtime", "window", "snapshots", "jobs", "workers", "status"],
+  "required": [
+    "v",
+    "batch_id",
+    "sent_at",
+    "manager_version",
+    "runtime",
+    "window",
+    "snapshots",
+    "jobs",
+    "workers",
+    "status"
+  ],
   "properties": {
-    "v": { "const": 1 },
-    "batch_id": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
-    "sent_at": { "$ref": "#/$defs/ts" },
-    "manager_version": { "type": "string", "minLength": 1 },
-    "runtime": { "enum": ["php", "rust", "go"] },
-    "layer_version": { "type": ["string", "null"], "maxLength": 64 },
-    "framework_version": { "type": ["string", "null"], "maxLength": 64 },
+    "v": {
+      "const": 1
+    },
+    "batch_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "sent_at": {
+      "$ref": "#/$defs/ts"
+    },
+    "manager_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "runtime": {
+      "enum": [
+        "php",
+        "rust",
+        "go"
+      ]
+    },
+    "layer_version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
+    "framework_version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 64
+    },
     "window": {
       "type": "object",
-      "required": ["from", "to"],
+      "required": [
+        "from",
+        "to"
+      ],
       "properties": {
-        "from": { "$ref": "#/$defs/ts" },
-        "to": { "$ref": "#/$defs/ts" }
+        "from": {
+          "$ref": "#/$defs/ts"
+        },
+        "to": {
+          "$ref": "#/$defs/ts"
+        }
       }
     },
     "snapshots": {
@@ -28,30 +74,79 @@
           {
             "type": "object",
             "additionalProperties": false,
-            "required": ["ts", "connection", "driver", "queue", "pending", "delayed", "reserved"],
+            "required": [
+              "ts",
+              "connection",
+              "driver",
+              "queue",
+              "pending",
+              "delayed",
+              "reserved"
+            ],
             "properties": {
-              "ts": { "$ref": "#/$defs/ts" },
-              "connection": { "$ref": "#/$defs/connection" },
-              "driver": { "$ref": "#/$defs/driver" },
-              "queue": { "$ref": "#/$defs/name" },
-              "pending": { "$ref": "#/$defs/count" },
-              "delayed": { "$ref": "#/$defs/count" },
-              "reserved": { "$ref": "#/$defs/count" },
-              "oldest_pending_age_ms": { "type": ["integer", "null"], "minimum": 0 },
-              "approximate": { "type": "boolean" }
+              "ts": {
+                "$ref": "#/$defs/ts"
+              },
+              "connection": {
+                "$ref": "#/$defs/connection"
+              },
+              "driver": {
+                "$ref": "#/$defs/driver"
+              },
+              "queue": {
+                "$ref": "#/$defs/name"
+              },
+              "pending": {
+                "$ref": "#/$defs/count"
+              },
+              "delayed": {
+                "$ref": "#/$defs/count"
+              },
+              "reserved": {
+                "$ref": "#/$defs/count"
+              },
+              "oldest_pending_age_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "approximate": {
+                "type": "boolean"
+              }
             }
           },
           {
             "type": "object",
             "additionalProperties": false,
-            "required": ["ts", "connection", "driver", "queue", "supported", "reason"],
+            "required": [
+              "ts",
+              "connection",
+              "driver",
+              "queue",
+              "supported",
+              "reason"
+            ],
             "properties": {
-              "ts": { "$ref": "#/$defs/ts" },
-              "connection": { "$ref": "#/$defs/connection" },
-              "driver": { "$ref": "#/$defs/driver" },
-              "queue": { "$ref": "#/$defs/name" },
-              "supported": { "const": false },
-              "reason": { "$ref": "#/$defs/name" }
+              "ts": {
+                "$ref": "#/$defs/ts"
+              },
+              "connection": {
+                "$ref": "#/$defs/connection"
+              },
+              "driver": {
+                "$ref": "#/$defs/driver"
+              },
+              "queue": {
+                "$ref": "#/$defs/name"
+              },
+              "supported": {
+                "const": false
+              },
+              "reason": {
+                "$ref": "#/$defs/name"
+              }
             }
           }
         ]
@@ -61,59 +156,341 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["connection", "queue", "job", "succeeded", "failed", "released", "duration_ms_sum", "duration_ms_max", "duration_ms_buckets"],
+        "required": [
+          "connection",
+          "queue",
+          "job",
+          "succeeded",
+          "failed",
+          "released",
+          "duration_ms_sum",
+          "duration_ms_max",
+          "duration_ms_buckets"
+        ],
         "properties": {
-          "connection": { "$ref": "#/$defs/connection" },
-          "queue": { "$ref": "#/$defs/name" },
-          "job": { "$ref": "#/$defs/name" },
-          "succeeded": { "$ref": "#/$defs/count" },
-          "failed": { "$ref": "#/$defs/count" },
-          "released": { "$ref": "#/$defs/count" },
-          "discarded": { "$ref": "#/$defs/count" },
-          "duration_ms_sum": { "$ref": "#/$defs/count" },
-          "duration_ms_max": { "$ref": "#/$defs/count" },
+          "connection": {
+            "$ref": "#/$defs/connection"
+          },
+          "queue": {
+            "$ref": "#/$defs/name"
+          },
+          "job": {
+            "$ref": "#/$defs/name"
+          },
+          "succeeded": {
+            "$ref": "#/$defs/count"
+          },
+          "failed": {
+            "$ref": "#/$defs/count"
+          },
+          "released": {
+            "$ref": "#/$defs/count"
+          },
+          "discarded": {
+            "$ref": "#/$defs/count"
+          },
+          "duration_ms_sum": {
+            "$ref": "#/$defs/count"
+          },
+          "duration_ms_max": {
+            "$ref": "#/$defs/count"
+          },
           "duration_ms_buckets": {
             "type": "array",
             "minItems": 8,
             "maxItems": 8,
-            "items": { "$ref": "#/$defs/count" }
+            "items": {
+              "$ref": "#/$defs/count"
+            }
           },
-          "wait_ms_sum": { "$ref": "#/$defs/count" },
-          "wait_ms_count": { "$ref": "#/$defs/count" },
-          "wait_ms_max": { "$ref": "#/$defs/count" },
-          "memory_peak_bytes_max": { "$ref": "#/$defs/count" }
+          "wait_ms_sum": {
+            "$ref": "#/$defs/count"
+          },
+          "wait_ms_count": {
+            "$ref": "#/$defs/count"
+          },
+          "wait_ms_max": {
+            "$ref": "#/$defs/count"
+          },
+          "memory_peak_bytes_max": {
+            "$ref": "#/$defs/count"
+          }
         },
         "dependentRequired": {
-          "wait_ms_sum": ["wait_ms_count", "wait_ms_max"],
-          "wait_ms_count": ["wait_ms_sum", "wait_ms_max"],
-          "wait_ms_max": ["wait_ms_sum", "wait_ms_count"]
+          "wait_ms_sum": [
+            "wait_ms_count",
+            "wait_ms_max"
+          ],
+          "wait_ms_count": [
+            "wait_ms_sum",
+            "wait_ms_max"
+          ],
+          "wait_ms_max": [
+            "wait_ms_sum",
+            "wait_ms_count"
+          ]
         }
       }
     },
     "workers": {
       "type": "object",
-      "required": ["processes", "concurrency"],
+      "required": [
+        "processes",
+        "concurrency"
+      ],
       "properties": {
-        "processes": { "$ref": "#/$defs/count" },
-        "concurrency": { "$ref": "#/$defs/count" }
+        "processes": {
+          "$ref": "#/$defs/count"
+        },
+        "concurrency": {
+          "$ref": "#/$defs/count"
+        }
       }
     },
     "status": {
       "type": "object",
-      "required": ["stats_child", "dropped_events", "last_error"],
+      "required": [
+        "stats_child",
+        "dropped_events",
+        "last_error"
+      ],
       "properties": {
-        "stats_child": { "enum": ["running", "restarting", "failed"] },
-        "dropped_events": { "$ref": "#/$defs/count" },
-        "rejected_events": { "$ref": "#/$defs/count" },
-        "last_error": { "type": ["string", "null"], "maxLength": 200 }
+        "stats_child": {
+          "enum": [
+            "running",
+            "restarting",
+            "failed"
+          ]
+        },
+        "dropped_events": {
+          "$ref": "#/$defs/count"
+        },
+        "rejected_events": {
+          "$ref": "#/$defs/count"
+        },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        }
+      }
+    },
+    "pools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "state",
+          "mode",
+          "running",
+          "draining",
+          "target",
+          "wanted",
+          "limited_by",
+          "frozen",
+          "rss_bytes",
+          "worker_rss_bytes",
+          "started",
+          "crashes",
+          "killed",
+          "last_exit",
+          "reason",
+          "workers"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "paused",
+              "crashing",
+              "invalid"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "manual",
+              "auto"
+            ]
+          },
+          "running": {
+            "$ref": "#/$defs/count"
+          },
+          "draining": {
+            "$ref": "#/$defs/count"
+          },
+          "target": {
+            "$ref": "#/$defs/count"
+          },
+          "wanted": {
+            "$ref": "#/$defs/count"
+          },
+          "limited_by": {
+            "enum": [
+              null,
+              "memory",
+              "max"
+            ]
+          },
+          "frozen": {
+            "type": "boolean"
+          },
+          "rss_bytes": {
+            "$ref": "#/$defs/count"
+          },
+          "worker_rss_bytes": {
+            "$ref": "#/$defs/count"
+          },
+          "started": {
+            "$ref": "#/$defs/count"
+          },
+          "crashes": {
+            "$ref": "#/$defs/count"
+          },
+          "killed": {
+            "$ref": "#/$defs/count"
+          },
+          "last_exit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "workers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "pid",
+                "started_at",
+                "rss_bytes",
+                "state"
+              ],
+              "properties": {
+                "pid": {
+                  "$ref": "#/$defs/count"
+                },
+                "started_at": {
+                  "$ref": "#/$defs/ts"
+                },
+                "rss_bytes": {
+                  "$ref": "#/$defs/count"
+                },
+                "state": {
+                  "enum": [
+                    "running",
+                    "draining"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scaling": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ts",
+          "pool",
+          "from",
+          "to",
+          "wanted",
+          "reason",
+          "pending",
+          "wait_ms"
+        ],
+        "properties": {
+          "ts": {
+            "$ref": "#/$defs/ts"
+          },
+          "pool": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          },
+          "from": {
+            "$ref": "#/$defs/count"
+          },
+          "to": {
+            "$ref": "#/$defs/count"
+          },
+          "wanted": {
+            "$ref": "#/$defs/count"
+          },
+          "reason": {
+            "enum": [
+              "backlog",
+              "wait",
+              "idle",
+              "manual",
+              "policy",
+              "blocked"
+            ]
+          },
+          "limited_by": {
+            "enum": [
+              "memory",
+              "max"
+            ]
+          },
+          "pending": {
+            "$ref": "#/$defs/count"
+          },
+          "wait_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
       }
     }
   },
   "$defs": {
-    "ts": { "type": "integer", "minimum": 0 },
-    "count": { "type": "integer", "minimum": 0 },
-    "name": { "type": "string", "minLength": 1, "maxLength": 255 },
-    "connection": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "driver": { "type": "string", "minLength": 1, "maxLength": 32 }
+    "ts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 255
+    },
+    "connection": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "driver": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32
+    }
   }
 }

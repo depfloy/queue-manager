@@ -1,3 +1,5 @@
 /dist/
 test/e2e/results/*
 !test/e2e/results/.gitkeep
+/test/e2e/compiled/results/*
+!/test/e2e/compiled/results/.gitkeep

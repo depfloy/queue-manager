@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/depfloy/queue-manager/internal/aggregate"
+	"github.com/depfloy/queue-manager/internal/pool"
 	"github.com/depfloy/queue-manager/internal/proto"
 )
 
@@ -47,6 +48,8 @@ type batch struct {
 	Jobs             []aggregate.JobRow      `json:"jobs"`
 	Workers          workers                 `json:"workers"`
 	Status           status                  `json:"status"`
+	Pools            []pool.PoolReport       `json:"pools,omitempty"`
+	Scaling          []pool.Scaling          `json:"scaling,omitempty"`
 }
 
 // Meta is what a batch needs besides the window contents.
@@ -56,6 +59,7 @@ type Meta struct {
 	StatsChild     string
 	LastError      *string
 	From, To       time.Time
+	Pools          pool.Report
 }
 
 // Item is one serialized batch waiting to be sent. Body never changes, so a
@@ -85,6 +89,9 @@ func Build(w aggregate.Window, m Meta) []*Item {
 		Snapshots:        w.Snapshots,
 		Jobs:             w.Jobs,
 		Status:           status{StatsChild: m.StatsChild, DroppedEvents: w.Dropped, RejectedEvents: w.Rejected, LastError: m.LastError},
+		Workers:          workers{Processes: m.Pools.Processes, Concurrency: m.Pools.Concurrency},
+		Pools:            m.Pools.Pools,
+		Scaling:          m.Pools.Scaling,
 	}
 	if b.Snapshots == nil {
 		b.Snapshots = []aggregate.SnapshotRow{}
@@ -107,6 +114,7 @@ func split(b batch) []*Item {
 		first.Jobs = b.Jobs[:half]
 		second.Jobs = b.Jobs[half:]
 		second.Snapshots = []aggregate.SnapshotRow{}
+		second.Pools, second.Scaling = nil, nil
 		second.Status.DroppedEvents = 0
 		second.Status.RejectedEvents = 0
 		return append(split(first), split(second)...)
