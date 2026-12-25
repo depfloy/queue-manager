@@ -45,7 +45,7 @@ trap cleanup EXIT
 case "$(docker run --rm alpine:3 uname -m)" in x86_64) ARCH=amd64 ;; aarch64) ARCH=arm64 ;; *) echo "unknown docker architecture" >&2; exit 2 ;; esac
 mkdir -p "$WORK/in" "$WORK/out" "$HERE/results"
 (cd "$ROOT" && CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH go build -ldflags '-X main.version=0.2.0-e2e' -o "$WORK/in/depfloy-queue" ./cmd/depfloy-queue) || exit 2
-cp "$HERE"/{inside.sh,check.py,pool_job.go,pool_dispatch.go,pool_job.rs} "$WORK/in/"
+cp "$HERE"/{inside.sh,check.py} "$HERE"/testdata/{pool_job.go,pool_dispatch.go,pool_job.rs} "$WORK/in/"
 # Committed state of the layers: another session may be working in their checkouts.
 for r in "${RUNTIMES[@]}"; do
   mkdir -p "$WORK/in/depfloy-queue-$r"
