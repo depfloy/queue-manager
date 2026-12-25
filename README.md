@@ -99,7 +99,7 @@ With `pools` in the config the manager also runs the project's queue workers. Ea
 - `tries`, `timeout` and `memory` apply to PHP, `concurrency` to Rust and Go.
 - SIGHUP applies a changed config. Running workers are kept unless their command changed or `project_dir`
   now resolves to another release; those get SIGTERM, finish their job and are replaced.
-- A worker that ignores SIGTERM for `stop_wait_seconds` is killed. On SIGTERM the manager waits for its
+- A worker that ignores SIGTERM for `stop_wait_seconds` (1 to 7200) is killed. On SIGTERM the manager waits for its
   workers the same way, so give its supervisor a stop timeout above the longest `stop_wait_seconds`.
 - A pool the manager cannot use is reported as `invalid`; the other pools and its previous definition keep running.
 

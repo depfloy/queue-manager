@@ -349,9 +349,13 @@ func TestPoolStopWait(t *testing.T) {
 func TestPoolInvalid(t *testing.T) {
 	t.Parallel()
 	broken := manual("a", "mail", 0)
-	r := newPoolRig(t, "pool_invalid", nil, broken, manual("b", "ok", 1))
+	long, tooLong := manual("long", "long", 1), manual("toolong", "toolong", 1)
+	long["stop_wait_seconds"], tooLong["stop_wait_seconds"] = 7200, 7201
+	r := newPoolRig(t, "pool_invalid", nil, broken, manual("b", "ok", 1), long, tooLong)
 	r.start()
 	r.want("pool.invalid_isolated", "ok", 1, 5*time.Second)
+	r.want("pool.stop_wait_two_hours", "long", 1, 5*time.Second)
+	rec.check(t, "pool.stop_wait_past_limit", waitFor(3*time.Second, func() bool { return r.last("toolong").State == "invalid" }), "%+v", r.last("toolong"))
 	rec.check(t, "pool.invalid_reported", waitFor(3*time.Second, func() bool { return r.last("a").State == "invalid" }), "%+v", r.last("a"))
 	r.reload(manual("a", "mail", 2), manual("b", "ok", 1))
 	r.want("pool.invalid_fixed", "mail", 2, 4*time.Second)
