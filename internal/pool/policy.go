@@ -18,6 +18,7 @@ const (
 	ModeManual = "manual"
 	ModeAuto   = "auto"
 
+	maxStopWait  = 7200 // two hours: a 90 minute job and its margin
 	maxProcesses = 100
 	maxQueues    = 20
 )
@@ -116,7 +117,7 @@ func (p *Policy) validate(runtime string) error {
 	}
 	errs := []error{
 		between("sleep", p.Sleep, 0, 3600), between("max_jobs", p.MaxJobs, 0, 1_000_000_000),
-		between("max_time", p.MaxTime, 0, 31_536_000), between("stop_wait_seconds", p.StopWait, 1, 3600),
+		between("max_time", p.MaxTime, 0, 31_536_000), between("stop_wait_seconds", p.StopWait, 1, maxStopWait),
 	}
 	switch p.Mode {
 	case ModeManual:
