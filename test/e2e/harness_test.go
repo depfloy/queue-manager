@@ -216,6 +216,15 @@ type platform struct {
 	srv     *http.Server
 	reqs    []request
 	respond responder
+	release string // named in every answer when set
+	hold    bool
+}
+
+// live makes every later answer name the live release.
+func (p *platform) live(release string, hold bool) {
+	p.mu.Lock()
+	p.release, p.hold = release, hold
+	p.mu.Unlock()
 }
 
 func always(code int) responder {
@@ -310,6 +319,7 @@ func (p *platform) handle(w http.ResponseWriter, r *http.Request) {
 	code, delay := p.respond(n, req.BatchID)
 	req.Code = code
 	p.reqs = append(p.reqs, req)
+	release, hold := p.release, p.hold
 	p.mu.Unlock()
 
 	if delay > 0 {
@@ -329,7 +339,11 @@ func (p *platform) handle(w http.ResponseWriter, r *http.Request) {
 	if code < 300 {
 		status = "success"
 	}
-	body, _ := json.Marshal(map[string]string{"status": status, "message": message})
+	answer := map[string]any{"status": status, "message": message}
+	if release != "" {
+		answer["release"], answer["hold"] = release, hold
+	}
+	body, _ := json.Marshal(answer)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	w.Write(body)

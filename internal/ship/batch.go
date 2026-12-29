@@ -43,6 +43,8 @@ type batch struct {
 	Runtime          string                  `json:"runtime"`
 	LayerVersion     *string                 `json:"layer_version"`
 	FrameworkVersion *string                 `json:"framework_version"`
+	Release          string                  `json:"release,omitempty"`
+	Held             bool                    `json:"held,omitempty"`
 	Window           windowRange             `json:"window"`
 	Snapshots        []aggregate.SnapshotRow `json:"snapshots"`
 	Jobs             []aggregate.JobRow      `json:"jobs"`
@@ -85,6 +87,8 @@ func Build(w aggregate.Window, m Meta) []*Item {
 		Runtime:          m.Runtime,
 		LayerVersion:     w.LayerVersion,
 		FrameworkVersion: w.FrameworkVersion,
+		Release:          m.Pools.Release,
+		Held:             m.Pools.Held,
 		Window:           windowRange{From: m.From.Unix(), To: m.To.Unix()},
 		Snapshots:        w.Snapshots,
 		Jobs:             w.Jobs,

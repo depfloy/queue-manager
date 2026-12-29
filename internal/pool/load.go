@@ -71,7 +71,9 @@ func (l *load) decay(now time.Time) {
 
 // jobsRunning estimates how many jobs run at once: from attempts that ended,
 // and from the queue's own reserved count, which also sees jobs still running.
-func (l *load) jobsRunning() float64 {
+// The first is this server's own work, the second everybody's: only that one
+// is multiplied by the server's share.
+func (l *load) jobsRunning(share float64) float64 {
 	var busy, resv float64
 	for _, v := range l.busy {
 		busy += v
@@ -83,7 +85,7 @@ func (l *load) jobsRunning() float64 {
 	if n := len(l.resv); n > 0 {
 		resv /= float64(n)
 	}
-	return math.Max(busy, resv)
+	return math.Max(busy, resv*share)
 }
 
 // demand is what the scaler looks at for one pool.
@@ -96,15 +98,17 @@ type demand struct {
 
 const headroom = 0.9 // aim for workers busy 90% of the time
 
-// want is the number of workers the demand asks for, before min and max.
-func want(d demand, l *load, current, concurrency int, target time.Duration) (int, string) {
+// want is the number of workers the demand asks for, before min and max. The
+// queue's counts are multiplied by the server's share; how long a job waits is
+// not, so a server whose neighbours are gone still grows to its own max.
+func want(d demand, l *load, current, concurrency int, target time.Duration, share float64) (int, string) {
 	conc := float64(max(concurrency, 1))
 	reason := "backlog"
 	n := 0
 	if l.average > 0 {
-		n = int(math.Ceil(l.jobsRunning()/conc/headroom + float64(d.pending)*l.average/(target.Seconds()*conc) - 1e-9))
+		n = int(math.Ceil(l.jobsRunning(share)/conc/headroom + float64(d.pending)*share*l.average/(target.Seconds()*conc) - 1e-9))
 	} else {
-		n = int(math.Ceil(l.jobsRunning()/conc - 1e-9))
+		n = int(math.Ceil(l.jobsRunning(share)/conc - 1e-9))
 	}
 	// A job that has waited longer than the target means the queue has not been
 	// empty for that long either. Asking for both keeps a retried job, whose

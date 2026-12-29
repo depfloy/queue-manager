@@ -32,6 +32,17 @@ type Options struct {
 	// will never be delivered carried (evicted, refused with 401/413/422, aged
 	// out), so they are reported in a later batch (revision 3 item 17).
 	OnDrop func(events, rejected int64)
+	// OnReply is told about every answer that names the live release or was a
+	// success.
+	OnReply func(Reply)
+}
+
+// Reply is what the platform's answer says besides its code. Release is empty
+// when it says nothing about releases (an older platform, or nothing to follow).
+type Reply struct {
+	Message string `json:"message"`
+	Release string `json:"release"`
+	Hold    bool   `json:"hold"` // take no jobs on another release
 }
 
 const (
@@ -229,7 +240,7 @@ func (s *Shipper) sendOne(ctx context.Context, head *Item) (retry bool) {
 	s.inFlight = head
 	s.mu.Unlock()
 
-	code, retryAfter, message, err := s.post(ctx, endpoint, token, head)
+	code, retryAfter, reply, err := s.post(ctx, endpoint, token, head)
 
 	s.mu.Lock()
 	s.inFlight = nil
@@ -237,9 +248,12 @@ func (s *Shipper) sendOne(ctx context.Context, head *Item) (retry bool) {
 		s.mu.Unlock()
 		return true // shutting down; not the platform's fault
 	}
-	retry, logIt := s.apply(head, code, retryAfter, message, err)
+	retry, logIt := s.apply(head, code, retryAfter, reply.Message, err)
 	s.mu.Unlock()
 	logIt() // never log while holding the lock
+	if s.opts.OnReply != nil && err == nil && (reply.Release != "" || code >= 200 && code < 300) {
+		s.opts.OnReply(reply)
+	}
 	if !retry && err == nil && code >= 400 {
 		s.dropped(head.Events, head.Rejected) // refused: never delivered
 	}
@@ -311,12 +325,12 @@ func (s *Shipper) remove(it *Item) {
 	}
 }
 
-func (s *Shipper) post(ctx context.Context, endpoint, token string, it *Item) (int, time.Duration, string, error) {
+func (s *Shipper) post(ctx context.Context, endpoint, token string, it *Item) (int, time.Duration, Reply, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.opts.HTTPTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(it.Body))
 	if err != nil {
-		return 0, 0, "", err
+		return 0, 0, Reply{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
@@ -326,7 +340,7 @@ func (s *Shipper) post(ctx context.Context, endpoint, token string, it *Item) (i
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return 0, 0, "", err
+		return 0, 0, Reply{}, err
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxRespRead))
 	resp.Body.Close()
@@ -334,12 +348,11 @@ func (s *Shipper) post(ctx context.Context, endpoint, token string, it *Item) (i
 	if v, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && v > 0 {
 		retryAfter = time.Duration(v) * time.Second
 	}
-	// Every platform response is {"status","message"}; only the message is kept.
-	var reply struct {
-		Message string `json:"message"`
+	var reply Reply
+	if json.Unmarshal(body, &reply) != nil {
+		reply.Release = ""
 	}
-	json.Unmarshal(body, &reply)
-	return resp.StatusCode, retryAfter, reply.Message, nil
+	return resp.StatusCode, retryAfter, reply, nil
 }
 
 // clip cuts s to n characters and replaces control characters.

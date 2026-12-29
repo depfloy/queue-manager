@@ -51,6 +51,9 @@ type Policy struct {
 	Memory  int `json:"memory"`
 	// Rust and Go only.
 	Concurrency int `json:"concurrency"`
+	// Share is this server's part of the queues when others run the pool too;
+	// nil = all of it.
+	Share *float64 `json:"share"`
 }
 
 // Invalid is a pool entry that cannot be used, and why.
@@ -128,6 +131,9 @@ func (p *Policy) validate(runtime string) error {
 	default:
 		return errors.New("mode must be manual or auto")
 	}
+	if p.Share != nil && !(*p.Share >= 0 && *p.Share <= 1) {
+		return errors.New("share must be 0..1")
+	}
 	if runtime == "php" {
 		p.Concurrency = 1
 		errs = append(errs, between("tries", p.Tries, 0, 65535), between("timeout", p.Timeout, 0, 86400), between("memory", p.Memory, 0, 1_048_576))
@@ -158,6 +164,13 @@ func (p Policy) ceil() int {
 		return p.Max
 	}
 	return p.Processes
+}
+
+func (p Policy) share() float64 {
+	if p.Share == nil {
+		return 1
+	}
+	return *p.Share
 }
 
 func (p Policy) stopWait() time.Duration { return time.Duration(p.StopWait) * time.Second }

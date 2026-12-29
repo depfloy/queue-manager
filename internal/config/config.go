@@ -30,6 +30,9 @@ type Config struct {
 	// not keep the manager from starting.
 	Pools           []json.RawMessage `json:"pools"`
 	MemoryReserveMB int               `json:"memory_reserve_mb"`
+	// FollowRelease: this server gets its releases from another one. Its
+	// workers start once the platform said which release is live.
+	FollowRelease bool `json:"follow_release"`
 }
 
 const (

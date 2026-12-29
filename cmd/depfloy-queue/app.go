@@ -88,6 +88,12 @@ func newApp(cfgPath string, t tuning, log *slog.Logger) (*app, error) {
 			a.agg.AddDropped(events)
 			a.agg.AddRejected(rejected)
 		},
+		OnReply: func(r ship.Reply) {
+			if !r.Hold {
+				r.Release = ""
+			}
+			a.pools.Expect(r.Release)
+		},
 	})
 	po := t.pool
 	po.BackoffMin, po.BackoffMax, po.FailAfter, po.Log = t.restartMin, t.restartMax, t.failAfter, log
@@ -179,6 +185,12 @@ func (a *app) loops(ctx context.Context) {
 	defer flush.Stop()
 	watch := time.NewTicker(min(time.Second, max(a.stallTimeout()/4, 50*time.Millisecond)))
 	defer watch.Stop()
+	a.mu.Lock()
+	ask := a.cfg.FollowRelease
+	a.mu.Unlock()
+	if ask {
+		a.flush(true) // the workers wait for the answer
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -309,7 +321,7 @@ func (a *app) poolTarget(cfg *config.Config) pool.Target {
 	return pool.Target{
 		Runtime: cfg.Runtime, Console: cfg.Console, Dir: cfg.ProjectDir, Env: appEnv(cfg),
 		Freeze:    filepath.Join(filepath.Dir(cfg.Socket), freezeFile),
-		ReserveMB: cfg.MemoryReserveMB, Pools: valid, Invalid: invalid,
+		ReserveMB: cfg.MemoryReserveMB, FollowRelease: cfg.FollowRelease, Pools: valid, Invalid: invalid,
 	}
 }
 

@@ -13,7 +13,7 @@ Laravel PHP, Laravel Rust and Laravel Go apps and does not read the queue itself
 - With worker pools in its config it runs the app's `queue:work` processes and scales them
   (see "Worker pools").
 
-The protocol is "Depfloy Queues wire protocol v1", revision 3. The batch format is checked against
+The protocol is "Depfloy Queues wire protocol v1", revision 4. The batch format is checked against
 [`protocol/v1-batch.schema.json`](protocol/v1-batch.schema.json).
 
 Static binary, Go standard library only, MIT licensed.
@@ -43,7 +43,8 @@ holds the token.
   "endpoint": "https://app.depfloy.com/api/queues/ingest",
   "token": "<project queue token>",
   "stats_interval": 5,
-  "watch": ["redis:default", "emails"]
+  "watch": ["redis:default", "emails"],
+  "follow_release": false
 }
 ```
 
@@ -57,6 +58,7 @@ holds the token.
 | `token` | Project queue token, sent as `Authorization: Bearer`. Never logged. |
 | `stats_interval` | Seconds between snapshots, 1 to 3600. Default 5. |
 | `watch` | Optional extra queues, `connection:queue` or `queue`. Passed as `--queues=a,b`. |
+| `follow_release` | Optional. This server gets its releases from another one: ask the platform which release is live before starting workers (see "More than one server"). |
 
 The stats child is started as
 `console + ["depfloy:queue-stats", "--interval=N", "--queues=..."]` with
@@ -82,6 +84,7 @@ one server without a new build.
 | `--http-timeout` | 10s | one request to the platform |
 | `--max-batches` / `--max-buffer-bytes` | 240 / 8 MiB | batches kept while the platform is unreachable |
 | `--max-keys` | 1000 | distinct `(connection, queue, job)` per window |
+| `--release-wait` | 15s | with `follow_release`, start workers after this long without an answer |
 | `--max-batch-age` | 24h | a buffered batch older than this is dropped, never sent (the platform recognises a repeated `batch_id` for 24 h only) |
 
 ## Worker pools
@@ -109,6 +112,21 @@ most doubling every 10 seconds and shrinks by one worker every 30 seconds, after
 Workers above `min` start only while the server has memory left for them: `memory_reserve_mb` (default: the
 larger of 256 MB and 10% of RAM) is never used. Sizing pauses while `depfloy-queue.freeze` next to the socket
 is younger than 30 minutes, and while queue sizes are older than a minute. It does not need the platform.
+
+### More than one server
+
+Several servers can run one pool, each with a manager of its own.
+
+- `"share": 0.25` in a pool is this server's part of the queues (0 to 1, default 1). The queue's `pending` and
+  `reserved` are multiplied by it; the time of the jobs this server finished is not, and neither is how long a job
+  waits. So when a neighbour is gone, jobs wait longer than the target and this server grows to its own `max`,
+  whatever its share says. `min` and `max` are per server.
+- The platform's answer may name the live release: `{"release": "20261229100000", "hold": true}`. While
+  `current` points at another release, the pools behave as paused: jobs finish and no new one is taken. It ends
+  when `current` changes (to that release: no signal needed) or when a successful answer names none. Without an
+  answer the last one stays.
+- With `follow_release` the manager sends a batch at start and opens workers after the answer, or after
+  `--release-wait` (15s) without one.
 
 Worker output stays in the manager's log on the server (the last lines, when a worker crashes). Batches carry
 counts, process ids, memory and the exit code.
@@ -166,6 +184,8 @@ One JSON body per POST to `endpoint`, gzip-compressed above 1 KB
   (`<10, <50, <250, <1000, <5000, <30000, <300000, >=300000` ms); `wait_ms_sum/count/max` and
   `memory_peak_bytes_max` only when the events carried them. Counts are for this window only.
 - `workers`: worker processes and their concurrency, summed over the pools (`0/0` without pools).
+- `release`: the release the workers run (the directory `current` points at), and `held: true` while it is not the
+  live one.
 - `pools[]` and `scaling[]` when the config has pools: see "Worker pools".
 - `status`: `stats_child` (`running` / `restarting` / `failed`), `dropped_events`,
   `rejected_events` (datagrams rejected as malformed, oversized or of an unknown `v`), and

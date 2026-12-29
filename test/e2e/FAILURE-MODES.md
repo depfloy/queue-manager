@@ -122,3 +122,19 @@ Listed before the code; the contract is `docs/queues-pools.md` in the platform r
 | P13 | A chatty worker blocks on its output pipe | `pool.output_drained` |
 | P14 | Workers of a deleted pool stay | `pool.delete` |
 | P15 | Worker output leaves the server | `pool.crash_output_local` |
+
+## More than one server (0.4.0)
+
+| # | Failure | Check |
+|---|---|---|
+| S1 | Two servers each size themselves for the whole queue | `share.total` (at most two workers more than one server) |
+| S2 | Two servers oscillate on a steady load | `share.steady` (`E2E_STEADY=30m` runs it with the production intervals) |
+| S3 | A server is gone and its share stays undone, also while the platform is down | `share.takes_over`, `share.stays_up` |
+| S4 | A share that is not one stops other pools | `share.invalid_isolated`, `share.invalid_reported` |
+| S5 | A server on an old release goes on taking jobs, or cuts the running ones | `hold.workers_stop`, `hold.jobs_finished`, `hold.takes_nothing`, `hold.with_503` |
+| S6 | The hold goes with the platform, or outlives its reason | `hold.survives_platform_down`, `hold.ends_by_itself`, `hold.old_platform_lifts` |
+| S7 | Workers are replaced twice for one release | `hold.not_rolled_twice` |
+| S8 | The last answer, about the previous release, stops a server that was just deployed | `hold.newer_than_answer` |
+| S9 | The release's name is wrong for an app in a subdirectory | `hold.subdirectory` |
+| S10 | A server that was off during a deploy works on the old release until the first answer | `follow.asks_first`, `follow.platform_down` |
+| S11 | The server reaches neither the platform nor is reached, but the queue is open to it | **not covered** (it goes on with what it last heard) |
