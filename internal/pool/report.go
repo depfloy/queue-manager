@@ -54,7 +54,9 @@ type Report struct {
 	Pools       []PoolReport
 	Scaling     []Scaling
 	Processes   int
-	Concurrency int // jobs one process runs at once, averaged over the pools
+	Release     string // the release the workers run in
+	Held        bool   // it is not the live one: no jobs are taken
+	Concurrency int    // jobs one process runs at once, averaged over the pools
 }
 
 func (r *Runner) record(s Scaling) {
@@ -79,13 +81,13 @@ func (r *Runner) Report() Report {
 }
 
 func (r *Runner) report() Report {
-	rep := Report{Scaling: r.scaling}
+	rep := Report{Scaling: r.scaling, Release: r.name, Held: r.held}
 	r.scaling = nil
 	slots := 0
 	for id, p := range r.pools {
 		x := PoolReport{
 			ID: id, State: "running", Mode: p.pol.Mode, Running: len(p.active), Draining: len(p.draining),
-			Target: p.desired(false), Wanted: p.wanted, Frozen: r.frozen && p.pol.Mode == ModeAuto, WorkerRSS: p.peakRSS,
+			Target: r.wants(p), Wanted: p.wanted, Frozen: r.frozen && p.pol.Mode == ModeAuto, WorkerRSS: p.peakRSS,
 			Started: p.started, Crashes: p.crashes, Killed: p.killed, Workers: []WorkerReport{},
 		}
 		p.started, p.crashes, p.killed = 0, 0, 0
@@ -98,7 +100,7 @@ func (r *Runner) report() Report {
 		switch {
 		case p.bad != "":
 			x.State, x.Reason = "invalid", str(p.bad)
-		case p.pol.Paused:
+		case p.pol.Paused || r.waiting():
 			x.State = "paused"
 		case p.failures >= r.opts.FailAfter:
 			x.State = "crashing"

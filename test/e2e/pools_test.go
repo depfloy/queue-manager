@@ -59,6 +59,8 @@ type scaleRow struct {
 }
 
 type poolBatch struct {
+	Release string     `json:"release"`
+	Held    bool       `json:"held"`
 	Pools   []poolRow  `json:"pools"`
 	Scaling []scaleRow `json:"scaling"`
 	Workers struct {

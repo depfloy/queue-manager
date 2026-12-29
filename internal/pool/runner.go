@@ -26,6 +26,7 @@ type Options struct {
 	BackoffMax    time.Duration
 	FailAfter     int
 	FreezeMaxAge  time.Duration
+	ReleaseWait   time.Duration // longest wait for the platform before the first worker (Target.FollowRelease)
 	Warmup        time.Duration // a younger worker has not reached its usual memory yet
 	WorkerMemory  int64         // bytes per worker instead of the measured value; 0 measures
 	Meminfo       string
@@ -50,8 +51,11 @@ type Target struct {
 	Env       []string
 	Freeze    string
 	ReserveMB int
-	Pools     []Policy
-	Invalid   []Invalid
+	// FollowRelease: start no worker before the platform said which release
+	// is live, or ReleaseWait passed.
+	FollowRelease bool
+	Pools         []Policy
+	Invalid       []Invalid
 }
 
 type worker struct {
@@ -109,7 +113,12 @@ type Runner struct {
 
 	// owned by the loop
 	t        Target
-	release  string
+	release  string    // resolved t.Dir the workers run in
+	name     string    // the release's name, for the batch and the lock
+	expected string    // the platform wants no jobs taken on any other release
+	told     string    // the release the workers ran in when it said so
+	held     bool      // release is not the expected one
+	asking   time.Time // zero, or: no worker until the platform answers or this passes
 	pools    map[string]*pool
 	queues   map[queueKey]*queueLoad
 	scaling  []Scaling
@@ -124,6 +133,9 @@ func New(t Target, opts Options) *Runner {
 		pools: map[string]*pool{}, queues: map[queueKey]*queueLoad{}, idle: make(chan struct{}),
 	}
 	r.apply(t)
+	if t.FollowRelease {
+		r.asking = time.Now().Add(opts.ReleaseWait)
+	}
 	return r
 }
 
@@ -164,6 +176,76 @@ func (r *Runner) do(f func()) {
 
 // Reload applies a new target and rolls workers whose release or command changed.
 func (r *Runner) Reload(t Target) { r.do(func() { r.apply(t); r.reconcile() }) }
+
+// Expect takes what the platform said about releases: no new job may be taken
+// on any other than this one; "" lifts that. It stays until the next answer,
+// so a platform that is down neither stops workers nor lets a held server go.
+func (r *Runner) Expect(release string) {
+	r.do(func() {
+		r.asking = time.Time{}
+		r.expected, r.told = release, r.name
+		r.reconcile()
+	})
+}
+
+// follow compares the live release with the expected one. The symlink is read
+// again each time: the release may arrive while nobody can send a SIGHUP. What
+// was said counts for the release it was said to: one that came since is newer
+// than the answer, and works until the next.
+func (r *Runner) follow(now time.Time) {
+	if !r.asking.IsZero() && now.After(r.asking) {
+		r.asking = time.Time{}
+		r.opts.Log.Warn("the platform did not say which release is live; starting the workers")
+	}
+	held := false
+	if r.expected != "" {
+		resolved, name := resolveRelease(r.t.Dir)
+		if name == r.expected && resolved != r.release {
+			r.move(resolved, name)
+		}
+		held = r.name == r.told && r.name != r.expected
+	}
+	if held != r.held {
+		if held {
+			r.opts.Log.Warn("not on the project's live release; taking no new jobs", "release", r.name, "live", r.expected)
+		} else {
+			r.opts.Log.Info("on the project's live release; taking jobs", "release", r.name)
+		}
+	}
+	r.held = held
+}
+
+// move makes every worker of the old release finish its job and be replaced.
+func (r *Runner) move(resolved, name string) {
+	r.release, r.name = resolved, name
+	for _, p := range r.pools {
+		for _, w := range p.active {
+			w.stale = true
+		}
+		p.failures, p.nextStart, p.holds = 0, time.Time{}, nil
+	}
+}
+
+// resolveRelease is where dir really is, and the release's name: the directory
+// `current` points at (dir may be a subdirectory of it). Both are empty while
+// dir does not exist.
+func resolveRelease(dir string) (resolved, name string) {
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", ""
+	}
+	root := dir
+	if before, _, found := strings.Cut(dir+"/", "/current/"); found {
+		root = before + "/current"
+	}
+	if root, err = filepath.EvalSymlinks(root); err != nil {
+		return "", ""
+	}
+	return resolved, filepath.Base(root)
+}
+
+// waiting: the pools behave as paused, whatever their own setting.
+func (r *Runner) waiting() bool { return r.held || !r.asking.IsZero() }
 
 // Finished tells the scaler about one attempt. It never blocks: under a flood
 // the scaler may miss some, the shipped counts do not.
@@ -242,12 +324,12 @@ func (r *Runner) Kill() {
 }
 
 func (r *Runner) apply(t Target) {
-	release, err := filepath.EvalSymlinks(t.Dir)
-	if err != nil {
-		release = r.release // mid-switch or gone: do not roll onto nothing
+	release, name := resolveRelease(t.Dir)
+	if release == "" {
+		release, name = r.release, r.name // mid-switch or gone: do not roll onto nothing
 	}
 	moved := release != r.release
-	r.release = release
+	r.release, r.name = release, name
 	r.t = t
 
 	keep := map[string]bool{}
@@ -321,8 +403,16 @@ func (r *Runner) ordered() []*pool {
 	return out
 }
 
-func (p *pool) desired(stopping bool) int {
-	if stopping || p.removed || !p.known || p.pol.Paused {
+func (r *Runner) desired(p *pool) int {
+	if r.stopping {
+		return 0
+	}
+	return r.wants(p)
+}
+
+// wants is the same without a shutdown, which the reports leave out.
+func (r *Runner) wants(p *pool) int {
+	if r.waiting() || p.removed || !p.known || p.pol.Paused {
 		return 0
 	}
 	return p.target
@@ -331,6 +421,7 @@ func (p *pool) desired(stopping bool) int {
 // reconcile brings every pool to its target.
 func (r *Runner) reconcile() {
 	now := time.Now()
+	r.follow(now)
 	mem := r.memory(now)
 	left := 0
 	for _, p := range r.ordered() {
@@ -348,7 +439,7 @@ func (r *Runner) reconcile() {
 				r.drain(p, w)
 			}
 		}
-		n := p.desired(r.stopping)
+		n := r.desired(p)
 		for len(p.active) > n {
 			r.drain(p, p.active[len(p.active)-1])
 		}
@@ -492,11 +583,11 @@ func (r *Runner) scale() {
 			continue
 		}
 		d := r.demand(p, now)
-		if r.stopping || r.frozen || p.pol.Paused || !d.fresh || p.failures >= r.opts.FailAfter {
+		if r.stopping || r.frozen || r.waiting() || p.pol.Paused || !d.fresh || p.failures >= r.opts.FailAfter {
 			p.history = nil
 			continue
 		}
-		raw, reason := want(d, p.load, p.target, p.pol.Concurrency, time.Duration(p.pol.TargetWait)*time.Second)
+		raw, reason := want(d, p.load, p.target, p.pol.Concurrency, time.Duration(p.pol.TargetWait)*time.Second, p.pol.share())
 		p.wanted = max(raw, p.pol.Min)
 		wanted := min(p.wanted, p.pol.Max)
 		p.limited = ""
@@ -620,7 +711,7 @@ func (r *Runner) memory(now time.Time) *budget {
 			}
 		}
 		// Already granted, not started yet.
-		left -= int64(max(0, p.desired(r.stopping)-len(p.active)-len(p.draining))) * r.perWorker(p)
+		left -= int64(max(0, r.desired(p)-len(p.active)-len(p.draining))) * r.perWorker(p)
 	}
 	return &budget{known: true, left: left}
 }

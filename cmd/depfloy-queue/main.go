@@ -77,6 +77,7 @@ func run(args []string, stderr io.Writer) int {
 	fs.DurationVar(&t.pool.SampleMaxAge, "scale-sample-max-age", time.Minute, "do not scale on queue sizes older than this")
 	fs.DurationVar(&t.pool.HealthyAfter, "worker-healthy-after", 10*time.Second, "a worker that ends sooner with an error crashed")
 	fs.DurationVar(&t.pool.FreezeMaxAge, "freeze-max-age", 30*time.Minute, "ignore a deploy's freeze file older than this")
+	fs.DurationVar(&t.pool.ReleaseWait, "release-wait", 15*time.Second, "with follow_release, start workers after this long without an answer")
 	fs.DurationVar(&t.pool.Warmup, "worker-warmup", 30*time.Second, "measure a worker's memory only after this long")
 	fs.Int64Var(&t.pool.WorkerMemory, "worker-memory", 0, "assume this many bytes per worker (0 = measure)")
 	fs.StringVar(&t.pool.Meminfo, "meminfo", "/proc/meminfo", "where free memory is read")
@@ -117,7 +118,7 @@ func (t tuning) validate() error {
 		"scale-up-cooldown": t.pool.UpCooldown, "scale-down-cooldown": t.pool.DownCooldown,
 		"scale-down-after": t.pool.DownAfter, "scale-sample-max-age": t.pool.SampleMaxAge,
 		"worker-healthy-after": t.pool.HealthyAfter, "freeze-max-age": t.pool.FreezeMaxAge,
-		"worker-warmup": t.pool.Warmup,
+		"worker-warmup": t.pool.Warmup, "release-wait": t.pool.ReleaseWait,
 	} {
 		if d <= 0 {
 			return fmt.Errorf("--%s must be positive", name)
